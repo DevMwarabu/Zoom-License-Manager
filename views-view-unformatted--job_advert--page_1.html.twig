@@ -1,0 +1,122 @@
+<div class="container">
+    <br><br>
+    <h2 class="job-advert-heading">Job Advertisements</h2>
+    <p class="job-advert-description">
+      The Open University of Kenya (OUK) is committed to attracting and retaining top talent in various fields. Below is a list of current job opportunities open for application.
+    </p>
+
+    {# Tab Navigation #}
+    <ul class="job-tabs">
+      <li class="active" onclick="showTab('open')">Open Jobs</li>
+      <li onclick="showTab('closed')">Closed Jobs</li>
+    </ul>
+
+    {% set now = "now"|date("U") %}
+
+    {# -------------------- OPEN JOBS -------------------- #}
+    <div id="tab-open" class="tab-content active">
+      <table class="job-advert-table">
+        <thead>
+          <tr>
+            <th>S/NO</th>
+            <th>Position</th>
+            <th class="hide-on-mobile">Area of Specialisation</th>
+            <th class="hide-on-mobile">No. of Posts</th>
+            <th class="hide-on-mobile">Reference Number</th>
+            <th class="hide-on-mobile">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% set count = 1 %}
+          {% for row in rows %}
+          {# Use node entity like the provided working concept #}
+          {% set node = row.content['#row']._entity ?? null %}
+          {% set closing_date = node and attribute(node, 'field_closing_date') is defined and attribute(node.field_closing_date, 'value') is defined
+            ? node.field_closing_date.value|date('U') : 0 %}
+
+          {% if closing_date > now %}
+            {% set row = row|merge({ count: count }) %}
+            {{ row.content }}
+            {% set count = count + 1 %}
+          {% endif %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {# -------------------- CLOSED JOBS -------------------- #}
+    <div id="tab-closed" class="tab-content">
+      <table class="job-advert-table">
+        <thead>
+          <tr>
+            <th>S/NO</th>
+            <th>Position</th>
+            <th class="hide-on-mobile">Area of Specialisation</th>
+            <th class="hide-on-mobile">No. of Posts</th>
+            <th class="hide-on-mobile">Reference Number</th>
+            <th class="hide-on-mobile">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% set count = 1 %}
+          {% for row in rows %}
+          {# Use node entity like the provided working concept #}
+          {% set node = row.content['#row']._entity ?? null %}
+          {% set closing_date = node and attribute(node, 'field_closing_date') is defined and attribute(node.field_closing_date, 'value') is defined
+            ? node.field_closing_date.value|date('U') : 0 %}
+
+          {% if closing_date <= now %}
+            {% set row = row|merge({ count: count }) %}
+            {{ row.content }}
+            {% set count = count + 1 %}
+          {% endif %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    function showTab(tab) {
+      document.querySelectorAll('.tab-content').forEach(div => {
+        div.classList.remove('active');
+      });
+      document.querySelectorAll('.job-tabs li').forEach(tabBtn => {
+        tabBtn.classList.remove('active');
+      });
+
+      document.getElementById('tab-' + tab).classList.add('active');
+      document.querySelector('.job-tabs li[onclick="showTab(\'' + tab + '\')"]').classList.add('active');
+    }
+
+    // Make Action button behave like the title link without altering UI
+    document.addEventListener('DOMContentLoaded', function () {
+      document.querySelectorAll('.job-advert-table tbody tr').forEach(tr => {
+        const titleLink = tr.querySelector('a[href]');
+        if (!titleLink) return;
+
+        // Assume the last cell holds the action area
+        const actionCell = tr.querySelector('td:last-child');
+        if (!actionCell) return;
+
+        const actionLink = actionCell.querySelector('a[href]');
+        if (actionLink) {
+          actionLink.href = titleLink.href;
+          if (titleLink.target) actionLink.target = titleLink.target;
+          if (titleLink.rel) actionLink.rel = titleLink.rel;
+        } else {
+          const btn = actionCell.querySelector('button, .button, .btn, .apply-button, .apply');
+          if (btn) {
+            if (!btn.style.cursor) btn.style.cursor = 'pointer';
+            const go = () => { window.location.href = titleLink.href; };
+            btn.addEventListener('click', go);
+            btn.setAttribute('role', 'link');
+            btn.setAttribute('tabindex', '0');
+            btn.addEventListener('keydown', (e) => {
+              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
+            });
+          }
+        }
+      });
+    });
+  </script>

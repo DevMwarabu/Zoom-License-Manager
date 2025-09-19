@@ -1,0 +1,106 @@
+<style>
+  /* Modern flat list for staff executives (no border radius, no buttons) */
+  .faculty-card,
+  .faculty-card * { border-radius: 0 !important; }
+
+  .faculty-card { 
+    background: #ffffff; 
+    border: 1px solid #e9ecef; 
+    box-shadow: none; 
+    padding: 16px; 
+  }
+
+  .faculty_staff_card { 
+    display: grid; 
+    grid-template-columns: 140px 1fr; 
+    gap: 16px; 
+    align-items: start; 
+  }
+
+  .faculty_image_wrapper { overflow: hidden; background: #f7f7f7; border: 1px solid #eee; }
+  .faculty_image img { width: 100%; height: 160px; object-fit: cover; display: block; }
+
+  .faculty_info_wrapper { display: flex; flex-direction: column; gap: 8px; }
+  .faculty-title-name { font-size: 1.15rem; line-height: 1.3; margin: 0; color: #111; }
+  .staff-executive-position h4 { font-size: .95rem; font-weight: 600; color: #374151; margin: 0 0 4px; }
+  .duration-served { font-size: .9rem; font-weight: 500; color: #6b7280; margin: 2px 0 0; }
+  .faculty_bio p { margin: 6px 0 0; color: #374151; font-size: .95rem; }
+
+  /* Remove any default button look on links inside this card */
+  .faculty-card a.btn, 
+  .faculty-card .btn,
+  .faculty-card .button { display: none !important; }
+
+  @media (max-width: 576px) {
+    .faculty_staff_card { grid-template-columns: 1fr; }
+    .faculty_image img { height: 220px; }
+  }
+</style>
+<div class="col-lg-9 mx-auto" data-aos="fade-up">
+  <div class="card my-4 faculty-card">
+    <div class="faculty_staff_card">
+      <div class="faculty_image_wrapper">
+        <div class="faculty_image">
+          <a href="{{ fields.view_node.content }}">
+            {% if fields.field_profile_pic.content %}
+              {{ fields.field_profile_pic.content }}
+            {% else %}
+              <img src="/sites/default/files/default-profile.jpg" alt="Default faculty image" class="img-fluid">
+            {% endif %}
+          </a>
+        </div>
+      </div>
+      
+      <div class="faculty_info_wrapper">
+      	<div class="staff-executive-position">
+        	<h4>
+  				{% if fields.field_executive_type_member.content|render|trim is not same as('The Vice Chancellor') %}
+    				{{ fields.field_executive_type_member.content }}
+  				{% else %}
+    				Secretary to the Council
+ 				{% endif %}
+			</h4>
+            
+{% if fields.field_duration_served.content %}
+  <h4 class="duration-served">
+    {% if fields.field_currently_serving.content == "True" %}
+      Duration Served: From {{ fields.field_duration_served.raw.start_date|date('M Y') }} – <em>Present</em>
+    {% else %}
+       Duration Served: From {{ fields.field_duration_served.content }}
+    {% endif %}
+  </h4>
+{% endif %}
+
+        </div>
+        <div class="faculty_title_name">
+          <a href="{{ fields.view_node.content }}">
+            {% if fields.field_title.content %}
+              <h3 class="faculty-title-name">
+                {{ fields.field_title.content }} {{ fields.title.content }}
+              </h3>
+            {% else %}
+              <h3 class="faculty-title-name">
+                {{ fields.title.content }}
+              </h3>
+            {% endif %}
+          </a>
+        </div>
+        {% set bio_content = fields.field_exec_bio.content|striptags|trim %}
+{% set view_more_link = fields.field_view_more.content %}
+
+{% if bio_content %}
+  <div class="faculty_bio">
+    <p>
+      {% if bio_content|length > 250 %}
+        {{ bio_content|slice(0, 180) }}...
+      {% else %}
+        {{ bio_content }}
+      {% endif %}
+    </p>
+  </div>
+{% else %}
+{% endif %}
+      </div>
+    </div>
+  </div>
+</div>

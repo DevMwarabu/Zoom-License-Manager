@@ -1,0 +1,150 @@
+<style>
+  /* Hide legacy sections */
+  #pt-contact-6, .contact-wrapper, #map-container-google-9 { display: none !important; }
+
+  /* Base */
+  #contact-section { font-family: Arial, sans-serif; margin: 32px auto; max-width: 1100px; background: #f5f5f5; }
+  #contact-section *, #contact-section *:before, #contact-section *:after { border-radius: 0 !important; box-shadow: none !important; }
+
+  .contact-container { display: flex; flex-wrap: wrap; background: transparent; }
+
+  /* Left Panel */
+  .contact-info { background: #037b90; color: #fff; flex: 1; min-width: 300px; padding: 40px; }
+  .contact-info h2 { margin: 0 0 10px 0; font-size: 28px; font-weight: 700; }
+  .contact-info p.sub { margin: 0 0 16px 0; opacity: 0.95; }
+  .info-item { display: flex; align-items: flex-start; margin: 18px 0; gap: 14px; }
+  .info-item i { font-size: 20px; margin-top: 2px; }
+  .info-item strong { display: block; color: #fff; font-weight: 700; }
+  .info-item a { color: #ffd43b; text-decoration: none; font-weight: 600; }
+  .info-item a:hover { text-decoration: underline; }
+
+  /* Right Panel (Webform with unique class) */
+  .ouk-webform {
+    flex: 2;
+    min-width: 400px;
+    background: #ffffff !important; /* ✅ force white background */
+    padding: 40px;
+  }
+  .ouk-webform form {
+    background: #ffffff !important; /* ✅ webform wrapper also white */
+    padding: 0;
+  }
+
+  .ouk-webform .row { display: flex; gap: 20px; flex-wrap: wrap; }
+  .ouk-webform label { font-weight: 600; margin-bottom: 6px; }
+  .ouk-webform input, .ouk-webform textarea, .ouk-webform select {
+    padding: 10px; border: none; border-bottom: 2px solid #ccc; outline: none; font-size: 14px; background: transparent;
+  }
+  .ouk-webform input:focus, .ouk-webform textarea:focus, .ouk-webform select:focus { border-color: #037b90; }
+  .ouk-webform .form-actions .btn, .ouk-webform .btn-submit, .ouk-webform button[type="submit"] {
+    background: #037b90; color: #fff; border: none; padding: 12px 24px; cursor: pointer; font-size: 16px;
+  }
+  .ouk-webform .form-actions .btn:hover, .ouk-webform .btn-submit:hover, .ouk-webform button[type="submit"]:hover {
+    filter: brightness(0.9);
+  }
+
+  /* Responsive */
+  @media (max-width: 768px) { .contact-container { flex-direction: column; } .ouk-webform { min-width: 0; } }
+  
+  /* Adjustments */
+  .contact-info p.sub { color: #e6e6e6; opacity: 1; }
+  .contact-info .info-item p { color: #d9d9d9; font-size: 13px; margin: 2px 0 0 0; }
+  .contact-info .info-item a { color: #ff7f50; }
+  .ouk-webform h1, .ouk-webform h2, .ouk-webform h3, .ouk-webform legend { color: #222222; }
+  .ouk-webform, .ouk-webform * { color: #222222; }
+
+  /* Mobile order */
+  @media (max-width: 768px) {
+    .contact-info { order: 1; }
+    .ouk-webform { order: 2; margin-top: 16px; }
+  }
+
+  /* Academic Support strip */
+  .aca-support-wrapper { display: flex; align-items: stretch; background-color: #037b90; overflow: hidden; margin: 12px 0 0 0; height: 120px; }
+  /* Ensure the support strip inside the right panel is white to match the panel */
+  .ouk-webform .aca-support-wrapper { background-color: #ffffff; }
+  .aca-support-image { flex: 0 0 auto; }
+  .aca-support-image img { height: 100%; width: auto; object-fit: cover; display: block; }
+  .aca-support-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
+  .aca-support-actions a.aca-support-btn { background-color: #ff7f50; color: #fff; padding: 8px 16px; text-decoration: none; font-weight: bold; display: inline-block; border-radius: 0; transition: background-color 0.3s ease; }
+  .aca-support-actions a.aca-support-btn:hover { background-color: #022a30; }
+  @media (max-width: 768px) {
+    .aca-support-wrapper { flex-direction: column; text-align: center; align-items: center; height: auto; }
+    .aca-support-image img { width: 100%; height: auto; }
+    .aca-support-actions { margin-top: 10px; flex-direction: column; width: 100%; }
+    .aca-support-actions a.aca-support-btn { width: 100%; }
+  }
+</style>
+
+
+<section id="contact-section" style="background-color: #f5f5f5;">
+  <div class="contact-container">
+    <!-- Left Panel -->
+    <div class="contact-info">
+      <h2>{{ content.field_title.0 }}</h2>
+      <p class="sub">Whether it’s academic questions, technical support, or general inquiries, the Open University of Kenya support team is always available to assist you.</p>
+
+      <div class="info-item">
+        <i class="fas fa-phone" aria-hidden="true"></i>
+        <div>
+          <strong>Academic at +254709 040 600</strong>
+          <p>Get answers to your learning and coursework questions</p>
+          <a href="tel:+254709040600">Call Academic Office</a>
+        </div>
+      </div>
+
+      <div class="info-item">
+        <i class="fas fa-headset" aria-hidden="true"></i>
+        <div>
+          <strong>ICT at +254709 040 600</strong>
+          <p>Resolve login issues, system errors, and tech queries</p>
+          <a href="tel:+254709040600">Call ICT Desk</a>
+        </div>
+      </div>
+
+      <div class="info-item">
+        <i class="fas fa-comment-dots" aria-hidden="true"></i>
+        <div>
+          <strong>Text at +254709 040 600</strong>
+          <p>Quickly connect with our support team via SMS</p>
+          <a href="sms:+254709040600">Send SMS</a>
+        </div>
+      </div>
+
+      <div class="info-item">
+        <i class="fas fa-envelope" aria-hidden="true"></i>
+        <div>
+          <strong>Email Us</strong>
+          <p>For detailed queries, send us an email anytime</p>
+          <a href="mailto:info@ouk.ac.ke">Send Email</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Panel: Webform -->
+    <div class="ouk-webform">
+      {{ content.field_webform }}
+
+    <!-- Academic Support strip -->
+      <div class="aca-support-wrapper">
+        {% if paragraph.field_contact_suppot.entity %}
+          {% set support_node = paragraph.field_contact_suppot.entity %}
+          {% if support_node.field_support_image.entity %}
+            {% set file = support_node.field_support_image.entity %}
+            <div class="aca-support-image">
+              <img src="{{ file_url(file.uri.value) }}" alt="Support">
+            </div>
+          {% endif %}
+        {% endif %}
+
+        <div class="aca-support-actions">
+          <a href="https://admissions.ouk.ac.ke" class="aca-support-btn" target="_blank">Apply Now</a>
+          <a href="https://ouk.sysaidit.com/servicePortal" class="aca-support-btn" target="_blank">Talk to an Advisor</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Font Awesome -->
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">

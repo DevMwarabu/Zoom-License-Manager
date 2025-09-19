@@ -1,0 +1,1305 @@
+<?php
+
+/**
+ * @file
+ * Functions to support theming in the University Pro theme.
+ */
+
+use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\Cache\CacheBackendInterface;
+use Drupal\Core\Url as DrupalUrl;
+
+use Drupal\file\Entity\File;
+use Drupal\node\Entity\Node;
+use Drupal\image\Entity\ImageStyle;
+use Drupal\Core\File\FileUrlGeneratorInterface;
+use Drupal\node\NodeInterface;
+use Drupal\Core\Block\BlockManagerInterface;
+
+
+use Drupal\menu_link_content\Entity\MenuLinkContent;
+
+
+/**
+ * Implements hook_preprocess_HOOK() for menus.
+ */
+/**
+ * Implements hook_preprocess_menu().
+ */
+function university_pro_preprocess_menu(array &$variables, $hook) {
+  $current_path = \Drupal::service('path.current')->getPath();
+  $menu_post_items = [];
+
+  // Load all menu_post_item nodes once
+  $nodes = \Drupal::entityTypeManager()->getStorage('node')->loadByProperties([
+    'type' => 'menu_post_item',
+    'status' => 1,
+  ]);
+
+  foreach ($nodes as $node) {
+    if ($node->hasField('field_parent_menu_item_2') && !$node->get('field_parent_menu_item_2')->isEmpty()) {
+      $menu_link_entity_id = $node->get('field_parent_menu_item_2')->target_id;
+
+      $image_url = NULL;
+      if ($node->hasField('field_menu_image') && !$node->get('field_menu_image')->isEmpty()) {
+        $image_file = $node->get('field_menu_image')->entity;
+        if ($image_file) {
+          $image_url = \Drupal::service('file_url_generator')->generateAbsoluteString($image_file->getFileUri());
+        }
+      }
+
+      $summary = $node->hasField('body') && !$node->get('body')->isEmpty()
+        ? text_summary($node->get('body')->value, NULL, 200)
+        : '';
+
+      $menu_post_items[$menu_link_entity_id] = [
+        'title' => $node->label(),
+        'image_url' => $image_url,
+        'summary' => $summary,
+      ];
+    }
+  }
+
+  // 🔹 Rebuild the menu tree dynamically so ALL menus get children
+  if (!empty($variables['menu_name'])) {
+    $menu_tree = \Drupal::menuTree();
+$parameters = $menu_tree->getCurrentRouteMenuTreeParameters($variables['menu_name']);
+$parameters->setMaxDepth(3)->setMinDepth(0);
+
+// Ensure children are available
+$parameters->expandedParents = [];
+
+// Load & transform tree
+$tree = $menu_tree->load($variables['menu_name'], $parameters);
+$manipulators = [
+  ['callable' => 'menu.default_tree_manipulators:checkAccess'],
+  ['callable' => 'menu.default_tree_manipulators:generateIndexAndSort'],
+];
+$tree = $menu_tree->transform($tree, $manipulators);
+
+// Replace items with expanded tree
+$variables['items'] = $menu_tree->build($tree)['#items'] ?? [];
+
+  }
+
+  // 🔹 Process items recursively
+  $process_items = function(array &$items) use (&$process_items, $current_path) {
+    foreach ($items as &$item) {
+      if (!isset($item['below']) || !is_array($item['below'])) {
+        $item['below'] = [];
+      }
+
+      // Safely mark active
+      if ($item['url']->isRouted()) {
+        if ($item['url']->getInternalPath() === trim($current_path, '/')) {
+          $item['cactive'] = 'active';
+        }
+      }
+
+      // Set entity_id if missing
+      if (empty($item['entity_id']) && !empty($item['original_link']) && $item['original_link'] instanceof \Drupal\Core\Menu\MenuLinkInterface) {
+        $plugin_def = $item['original_link']->getPluginDefinition();
+        if (!empty($plugin_def['metadata']['entity_id'])) {
+          $item['entity_id'] = $plugin_def['metadata']['entity_id'];
+        } elseif (strpos($plugin_def['id'], 'menu_link_content:') === 0) {
+          $uuid = substr($plugin_def['id'], strlen('menu_link_content:'));
+          $results = \Drupal::entityTypeManager()->getStorage('menu_link_content')->getQuery()
+            ->accessCheck(TRUE)
+            ->condition('uuid', $uuid)
+            ->range(0,1)
+            ->execute();
+          $item['entity_id'] = reset($results) ?: NULL;
+        }
+      }
+
+      if (!empty($item['below'])) {
+        $process_items($item['below']);
+      }
+    }
+  };
+
+  $process_items($variables['items']);
+
+  // Pass post items to Twig
+  $variables['menu_post_items'] = $menu_post_items;
+}
+
+
+
+
+
+/**
+ * Implements hook_preprocess_page().
+ */
+function university_pro_preprocess_page(&$variables) {
+  global $base_url;
+  $variables['base_url'] = $base_url;
+
+  // -------------------------
+  // Header settings
+  // -------------------------
+  $variables['header_variation'] = theme_get_setting('header_variation');
+  $variables['btn_title'] = theme_get_setting('btn_title');
+  $variables['btn_link'] = theme_get_setting('btn_link');
+  $variables['primary_color'] = theme_get_setting('primary_color');
+  $variables['secondary_color'] = theme_get_setting('secondary_color');
+  $variables['default_color'] = theme_get_setting('default_color');
+  $variables['stricky'] = theme_get_setting('stricky');
+
+  // -------------------------
+  // Personal info
+  // -------------------------
+  $variables['mail'] = theme_get_setting('mail');
+  $variables['phone'] = theme_get_setting('phone');
+
+  // -------------------------
+  // Footer info
+  // -------------------------
+  $variables['twitter'] = theme_get_setting('twitter');
+  $variables['follow_us'] = theme_get_setting('follow_us');
+  $variables['facebook'] = theme_get_setting('facebook');
+  $variables['instagram'] = theme_get_setting('instagram');
+  $variables['linkedin'] = theme_get_setting('linkedin');
+  $variables['copyright'] = theme_get_setting('copyright')['value'] ?? '';
+  $variables['site_name'] = \Drupal::config('system.site')->get('name');
+
+  // -------------------------
+  // Load all published 'menu_post_item' nodes
+  // -------------------------
+  $query = \Drupal::entityQuery('node')
+    ->accessCheck(TRUE)
+    ->condition('type', 'menu_post_item')
+    ->condition('status', 1)
+    ->sort('created', 'DESC');
+
+  $nids = $query->execute();
+  $nodes = Node::loadMultiple($nids);
+
+  $menu_post_items = [];
+
+  foreach ($nodes as $node) {
+    if ($node->hasField('field_parent_menu_item_2') && !$node->get('field_parent_menu_item_2')->isEmpty()) {
+      $menu_link = $node->get('field_parent_menu_item_2')->entity;
+
+      if ($menu_link && $menu_link->hasField('id')) {
+        $menu_id = $menu_link->id();
+
+        // Get image URL
+        $image_url = '';
+        if ($node->hasField('field_image') && !$node->get('field_image')->isEmpty()) {
+          $file = $node->get('field_image')->entity;
+          $image_url = file_create_url($file->getFileUri());
+        }
+
+        $menu_post_items[$menu_id][] = [
+          'title' => $node->label(),
+          'body' => $node->get('body')->value ?? '',
+          'image_url' => $image_url,
+          'url' => $node->toUrl()->toString(),
+        ];
+      }
+    }
+  }
+
+  $variables['menu_post_items'] = $menu_post_items;
+
+  // -------------------------
+  // Dynamic footer titles respecting page visibility
+  // -------------------------
+  $footer_regions = ['footer_first', 'footer_second', 'footer_third'];
+  $current_path = \Drupal::service('path.current')->getPath();
+  $pathMatcher = \Drupal::service('path.matcher');
+
+  foreach ($footer_regions as $region_name) {
+    $blocks = \Drupal::entityTypeManager()
+      ->getStorage('block')
+      ->loadByProperties([
+        'region' => $region_name,
+        'status' => 1,
+      ]);
+
+    $title = '';
+
+    foreach ($blocks as $block) {
+      $plugin = $block->getPlugin();
+      if (!is_object($plugin)) {
+        continue;
+      }
+
+      // Check access
+      if (!$plugin->access(\Drupal::currentUser())) {
+        continue;
+      }
+
+      // Respect page visibility
+      $visibility = $block->get('visibility');
+      if (isset($visibility['request_path'])) {
+        $pages = $visibility['request_path']['pages'] ?? '';
+        $negate = $visibility['request_path']['negate'] ?? 0;
+
+        if (!empty($pages)) {
+          $match = $pathMatcher->matchPath($current_path, $pages);
+
+          if (($negate && $match) || (!$negate && !$match)) {
+            continue; // Skip this block
+          }
+        }
+      }
+
+      // Found first valid block
+      $title = $block->label();
+    }
+
+    $variables[$region_name . '_title'] = $title;
+  }
+}
+
+
+/**
+ * Implements hook_maintenance_page().
+ */
+function university_pro_preprocess_maintenance_page(&$variables) {
+  $variables['mail'] = theme_get_setting('mail');
+  $variables['phone'] = theme_get_setting('phone');
+  $variables['facebook'] = theme_get_setting('facebook');
+  $variables['twitter'] = theme_get_setting('twitter');
+  $variables['mode_type'] = theme_get_setting('mode_type');
+  $variables['maintenance_mode_title'] = theme_get_setting('maintenance_mode_title');
+  $variables['maintenance_mode_description'] = theme_get_setting('maintenance_mode_description');
+  $variables['bg_image'] = theme_get_setting('bg_image');
+  $variables['date'] = theme_get_setting('date');
+  $variables['custom_message'] = theme_get_setting('custom_message');
+  $variables['#attached'] = [
+      'drupalSettings' => [
+          'custom_date' => $variables['custom_date'] = theme_get_setting('date'),
+          'custom_message_dateExpired' => $variables['custom_message_dateExpired'] = theme_get_setting('custom_message'),
+      ],
+  ];
+  $path = "";
+  if (!empty(theme_get_setting('bg_image'))) {
+    $fid = theme_get_setting('bg_image')[0];
+    if (!empty($fid)) {
+    $file =File::load($fid);
+    $path = \Drupal::service('file_url_generator')->generateAbsoluteString($file->getFileUri());
+    }
+  }
+  $variables['bg_image_url'] = $path;
+}
+
+/**
+ * Implements hook_page_alter().
+ */
+function university_pro_theme_suggestions_page_alter(array &$suggestions, array $variables) {
+  if ($node = \Drupal::routeMatch()->getParameter('node')) {
+    $content_type = $node->bundle();
+    $suggestions[] = 'page__'.$content_type;
+  }
+}
+/**
+ * Implements hook for login register pages.
+ */
+function university_pro_theme(&$existing, $type, $theme, $path) {
+ $hooks = array();
+ $hooks['user_login_form'] = array(
+  'render element' => 'form',
+  'template' => 'user-login-form',
+ );
+ $hooks['user_register_form'] = array(
+  'render element' => 'form',
+  'template' => 'user-register-form',
+);
+  $hooks['user_pass'] = array(
+  'render element' => 'form',
+  'template' => 'user-pass-form',
+  );
+ return $hooks;
+}
+/**
+ * Implements hook_preprocess_page().
+ */
+function university_pro_preprocess_html(&$variables) {
+  $variables['show_pannel'] = theme_get_setting('show_pannel');
+  // header
+  $variables['header_variation'] = theme_get_setting('header_variation');
+  $variables['stricky'] = theme_get_setting('stricky');
+  $variables['loader'] = theme_get_setting('loader');
+  $variables['styles'] = theme_get_setting('styles');
+  $variables['primary_color'] = theme_get_setting('primary_color');
+  $variables['secondary_color'] = theme_get_setting('secondary_color');
+  $variables['default_color'] = theme_get_setting('default_color');
+  // header
+  // $primary_colors = theme_get_setting('primary_colors');
+  // $secondary_colors = theme_get_setting('secondary_colors');
+  // if(!is_null($primary_colors)){
+  //   $variables['primary_colors'] = explode(',', theme_get_setting('primary_colors'));
+  // }
+  // if(!is_null($secondary_colors)){
+  //   $variables['secondary_colors'] = explode(',', theme_get_setting('secondary_colors'));
+  // }
+  $variables['color_set'] = ['set_1' => [
+      'title' => t('color_set_1'),
+      'name' => t('Combo 1'),
+      'colors' => [
+      'primary_color' => '#08387F',
+      'secondary_color' => '#29B6FF',
+      ],
+    ],
+    'set_2' => [
+      'title' => t('color_set_2'),
+      'name' => t('Combo 2'),
+      'colors' => [
+      'primary_color' => '#7ba021',
+      'secondary_color' => '#d0e431',
+      ],
+    ],
+    'set_3' => [
+      'title' => t('color_set_3'),
+      'name' => t('Combo 3'),
+      'colors' => [
+      'primary_color' => '#a24077',
+      'secondary_color' => '#f783bd',
+      ],
+    ],
+    'set_4' => [
+      'title' => t('color_set_4'),
+      'name' => t('Combo 4'),
+      'colors' => [
+      'primary_color' => '#ef2936',
+      'secondary_color' => '#fd7982',
+      ],
+    ],
+    'set_5' => [
+      'title' => t('color_set_5'),
+      'name' => t('Combo 5'),
+      'colors' => [
+      'primary_color' => '#f8af48',
+      'secondary_color' => '#f6d372',
+      ],
+    ],
+    'set_6' => [
+      'title' => t('color_set_6'),
+      'name' => t('Combo 6'),
+      'colors' => [
+      'primary_color' => '#014b5f',
+      'secondary_color' => '#59cad1',
+      ],
+    ],
+    'set_7' => [
+      'title' => t('color_set_7'),
+      'name' => t('Combo 7'),
+      'colors' => [
+      'primary_color' => '#711c82',
+      'secondary_color' => '#d3afda',
+      ],
+    ],
+    'set_8' => [
+      'title' => t('color_set_8'),
+      'name' => t('Combo 8'),
+      'colors' => [
+      'primary_color' => '#711c82',
+      'secondary_color' => '#ea27bf',
+      ],
+    ],
+    'set_9' => [
+      'title' => t('color_set_9'),
+      'name' => t('Combo 9'),
+      'colors' => [
+      'primary_color' => '#e6565e',
+      'secondary_color' => '#461215',
+      ],
+    ],
+    'set_10' => [
+      'title' => t('color_set_10'),
+      'name' => t('Combo 10'),
+      'colors' => [
+      'primary_color' => '#452e65',
+      'secondary_color' => '#937ab9',
+      ],
+    ],
+  ];
+}
+/**
+ * Implements hook_preprocess_paragraph().
+ */
+
+function university_pro_preprocess_paragraph(&$variables) {
+  $paragraph = $variables['paragraph'];
+  $request = \Drupal::request();
+  $route_match = \Drupal::routeMatch();
+
+  // ✅ Page title
+  $variables['title'] = \Drupal::service('title_resolver')->getTitle($request, $route_match->getRouteObject());
+
+  // ✅ Gallery categories block
+  $gallery_categories_block = \Drupal\block\Entity\Block::load('university_pro_views_block__gallery_categories_block_1');
+  if ($gallery_categories_block) {
+    $gallery_categories_content = \Drupal::entityTypeManager()
+      ->getViewBuilder('block')
+      ->view($gallery_categories_block);
+    $variables['gallery_categories'] = $gallery_categories_content;
+  }
+
+  // ✅ Load all Departments taxonomy terms
+  $terms = \Drupal::entityTypeManager()->getStorage('taxonomy_term')->loadTree('departments');
+  $departments = [];
+  foreach ($terms as $term) {
+    $departments[] = [
+      'name' => $term->name,
+      'url' => DrupalUrl::fromRoute('entity.taxonomy_term.canonical', ['taxonomy_term' => $term->tid])->toString(),
+    ];
+  }
+  $variables['departments'] = $departments;
+
+  // ✅ Upcoming Events from "event" content type
+  $event_nodes = \Drupal::entityTypeManager()
+    ->getStorage('node')
+    ->loadByProperties([
+      'type' => 'event',
+      'status' => 1,
+    ]);
+
+  $upcoming_events = [];
+  $file_url_generator = \Drupal::service('file_url_generator');
+  $now = new \DateTime('now', new \DateTimeZone('Africa/Nairobi'));
+
+  foreach ($event_nodes as $node) {
+    // Skip if event date is empty
+    if ($node->get('field_date')->isEmpty()) {
+      continue;
+    }
+
+    // Convert to DateTime with timezone
+    $event_date = new \DateTime($node->get('field_date')->value, new \DateTimeZone('UTC'));
+    $event_date->setTimezone(new \DateTimeZone('Africa/Nairobi'));
+
+    // Skip past events
+    if ($event_date < $now) {
+      continue;
+    }
+
+    // Event image
+    $image_url = '';
+    if (!$node->get('field_image')->isEmpty()) {
+      $image = $node->get('field_image')->entity;
+      $image_url = $file_url_generator->generateAbsoluteString($image->getFileUri());
+    }
+
+    $upcoming_events[] = [
+      'title' => $node->getTitle(),
+      'url' => $node->toUrl()->toString(),
+      'date' => $event_date->format('c'), // ISO 8601 for data attribute
+      'day' => $event_date->format('j'),
+      'month' => strtoupper($event_date->format('F')),
+      'time' => $event_date->format('g:i A \E\A\T'),
+      'image' => $image_url,
+      'location' => $node->get('field_campus_name')->value,
+      'featured' => !$node->get('field_featured')->isEmpty(),
+    ];
+  }
+
+  // ✅ Sort events by date ascending
+  usort($upcoming_events, function ($a, $b) {
+    return strtotime($a['date']) <=> strtotime($b['date']);
+  });
+
+  // ✅ Limit to 5 upcoming events
+  $variables['upcoming_events'] = array_slice($upcoming_events, 0, 5);
+
+  // ✅ Latest News
+  $variables['latest_news'] = $variables['content']['field_news_home_page'] ?? [];
+
+  // ✅ Specific Support image(s) from paragraph reference field
+  // If the paragraph has a reference field `field_contact_suppot`, use it to build support_items
+  if (isset($paragraph) && $paragraph->hasField('field_contact_suppot') && !$paragraph->get('field_contact_suppot')->isEmpty()) {
+    try {
+      $ref_items = [];
+      foreach ($paragraph->get('field_contact_suppot') as $ref) {
+        $target = $ref->entity;
+        if (!$target) { continue; }
+
+        $title = method_exists($target, 'label') ? $target->label() : '';
+        $image_url = NULL;
+
+        // Resolve image from node or media file fields.
+        $node_image_fields = ['field_support_image', 'field_image', 'field_banner', 'field_support_banner'];
+        $media_image_fields = ['field_media_image', 'field_image'];
+
+        // If this is a Media entity directly
+        if ($target->getEntityTypeId() === 'media') {
+          $file = NULL;
+          foreach ($media_image_fields as $mf) {
+            if ($target->hasField($mf) && !$target->get($mf)->isEmpty()) {
+              $file = $target->get($mf)->entity;
+              break;
+            }
+          }
+          if ($file instanceof \Drupal\file\Entity\File) {
+            $image_url = \Drupal::service('file_url_generator')->generateAbsoluteString($file->getFileUri());
+          }
+        }
+        // Else, if it's a Node or other entity with potential image references
+        elseif ($target->getEntityTypeId() === 'node') {
+          foreach ($node_image_fields as $nf) {
+            if ($target->hasField($nf) && !$target->get($nf)->isEmpty()) {
+              $support_ref = $target->get($nf)->entity ?: ($target->get($nf)->first()->entity ?? NULL);
+              if ($support_ref) {
+                if ($support_ref->getEntityTypeId() === 'media') {
+                  $file = NULL;
+                  foreach ($media_image_fields as $mf) {
+                    if ($support_ref->hasField($mf) && !$support_ref->get($mf)->isEmpty()) {
+                      $file = $support_ref->get($mf)->entity;
+                      break;
+                    }
+                  }
+                } else {
+                  $file = $support_ref;
+                }
+                if ($file instanceof \Drupal\file\Entity\File) {
+                  $image_url = \Drupal::service('file_url_generator')->generateAbsoluteString($file->getFileUri());
+                  break; // got image
+                }
+              }
+            }
+          }
+        }
+
+        $ref_items[] = [
+          'title' => $title,
+          'image_url' => $image_url,
+        ];
+      }
+
+      // Only set if we actually found referenced items (even if image_url is null we'll keep structure)
+      if (!empty($ref_items)) {
+        $variables['support_items'] = $ref_items;
+      }
+    } catch (\Throwable $e) {
+      // Silent fail to avoid breaking paragraph rendering.
+    }
+  }
+
+  // ✅ Support strip items (image + title) for templates that want to render support CTA
+  if (!isset($variables['support_items'])) {
+    try {
+      // Try multiple likely support content types.
+      $types = ['support', 'academic_support', 'support_strip'];
+      $nids = [];
+      foreach ($types as $t) {
+        $q = \Drupal::entityQuery('node')
+          ->accessCheck(TRUE)
+          ->condition('type', $t)
+          ->condition('status', 1)
+          ->sort('created', 'DESC')
+          ->range(0, 3)
+          ->execute();
+        if (!empty($q)) {
+          $nids = $q;
+          break;
+        }
+      }
+
+      $items = [];
+      if (!empty($nids)) {
+        $nodes = \Drupal\node\Entity\Node::loadMultiple($nids);
+        foreach ($nodes as $node) {
+          $image_url = NULL;
+          // Try multiple possible field names on the support node.
+          $node_image_fields = [
+            'field_support_image',
+            'field_image',
+            'field_banner',
+            'field_support_banner',
+          ];
+          $media_image_fields = [
+            'field_media_image',
+            'field_image',
+          ];
+
+          foreach ($node_image_fields as $nf) {
+            if ($node->hasField($nf) && !$node->get($nf)->isEmpty()) {
+              $support_ref = $node->get($nf)->entity ?: ($node->get($nf)->first()->entity ?? NULL);
+              if ($support_ref) {
+                // If Media entity, find its file field.
+                if ($support_ref->getEntityTypeId() === 'media') {
+                  $file = NULL;
+                  foreach ($media_image_fields as $mf) {
+                    if ($support_ref->hasField($mf) && !$support_ref->get($mf)->isEmpty()) {
+                      $file = $support_ref->get($mf)->entity;
+                      break;
+                    }
+                  }
+                } else {
+                  // Assume File entity directly.
+                  $file = $support_ref;
+                }
+
+                if ($file instanceof \Drupal\file\Entity\File) {
+                  $image_url = \Drupal::service('file_url_generator')->generateAbsoluteString($file->getFileUri());
+                  break; // Stop at first valid image.
+                }
+              }
+            }
+          }
+          $items[] = [
+            'title' => $node->label(),
+            'image_url' => $image_url,
+          ];
+        }
+      }
+      // Fallback: if no items or images found, try latest Media image as a sitewide fallback
+      $all_empty = empty($items) || count(array_filter($items, function ($i) { return !empty($i['image_url']); })) === 0;
+      if ($all_empty) {
+        $mids = \Drupal::entityQuery('media')
+          ->accessCheck(TRUE)
+          ->condition('bundle', 'image')
+          ->condition('status', 1)
+          ->sort('created', 'DESC')
+          ->range(0, 1)
+          ->execute();
+        if (!empty($mids)) {
+          $media = \Drupal\media\Entity\Media::load(reset($mids));
+          $file = NULL;
+          foreach (['field_media_image', 'field_image', 'image'] as $mf) {
+            if ($media->hasField($mf) && !$media->get($mf)->isEmpty()) {
+              $file = $media->get($mf)->entity;
+              break;
+            }
+          }
+          if ($file instanceof \Drupal\file\Entity\File) {
+            $image_url = \Drupal::service('file_url_generator')->generateAbsoluteString($file->getFileUri());
+            $items = [[
+              'title' => \Drupal::config('system.site')->get('name') ?: 'Support',
+              'image_url' => $image_url,
+            ]];
+          }
+        }
+      }
+
+      $variables['support_items'] = $items;
+    } catch (\Throwable $e) {
+      // Fail silently to avoid breaking pages.
+    }
+  }
+}
+
+
+/**
+ * Implements hook_preprocess_node().
+ */
+
+function university_pro_preprocess_node(&$variables) {
+  $node = $variables['node'];
+  $nid = $node->id();
+
+  // 1. Preserve comment count logic
+  $database = \Drupal::database();
+  $num_comment = $database->query('SELECT comment_count FROM {comment_entity_statistics} WHERE entity_id = :nid', [':nid' => $nid])->fetchAssoc();
+  if (!empty($num_comment['comment_count'])) {
+    $variables['comment_count'] = $num_comment['comment_count'];
+  }
+
+  // 2. Course Unit → Related Programmes
+  if ($node->getType() === 'course_unit') {
+    $query = \Drupal::entityTypeManager()
+      ->getStorage('node')
+      ->getQuery()
+      ->accessCheck(TRUE)
+      ->condition('type', 'programme')
+      ->condition('status', 1);
+
+    $group = $query->orConditionGroup()
+      ->condition('field_units', $node->id())
+      ->condition('field_year_1_semester_2_units', $node->id())
+      ->condition('field_year_3_units', $node->id())
+      ->condition('field_year_4_units', $node->id());
+
+    $query->condition($group);
+    $programme_nids = $query->execute();
+    $programme_nodes = \Drupal\node\Entity\Node::loadMultiple($programme_nids);
+
+    $related_programmes_course = [];
+    foreach ($programme_nodes as $programme) {
+      if ($programme instanceof \Drupal\node\NodeInterface) {
+        $related_programmes_course[] = [
+          'title' => $programme->label(),
+          'url' => $programme->toUrl()->toString(),
+          'duration' => $programme->get('field_duration')->value ?? '',
+          'cost' => $programme->get('field_cost')->value ?? '',
+        ];
+      }
+    }
+
+    $variables['related_programmes_course'] = $related_programmes_course;
+  }
+
+  // 3. Job Advert → Related Jobs by taxonomy
+  if ($node->getType() === 'job_advert') {
+    $term_ids = [];
+    foreach ($node->get('field_area_of_specialisation')->getValue() as $term_ref) {
+      $term_ids[] = $term_ref['target_id'];
+    }
+
+    if (!empty($term_ids)) {
+      $related_query = \Drupal::entityTypeManager()
+        ->getStorage('node')
+        ->getQuery()
+        ->accessCheck(TRUE)
+        ->condition('type', 'job_advert')
+        ->condition('status', 1)
+        ->condition('nid', $node->id(), '!=')
+        ->condition('field_area_of_specialisation', $term_ids, 'IN')
+        ->range(0, 5)
+        ->sort('created', 'DESC');
+
+      $related_nids = $related_query->execute();
+      $related_jobs = [];
+
+      if (!empty($related_nids)) {
+        $related_nodes = \Drupal\node\Entity\Node::loadMultiple($related_nids);
+        foreach ($related_nodes as $related_node) {
+          if ($related_node instanceof \Drupal\node\NodeInterface) {
+            $related_jobs[] = [
+              'title' => $related_node->label(),
+              'url' => $related_node->toUrl()->toString(),
+            ];
+          }
+        }
+      }
+
+      $variables['related_jobs'] = $related_jobs;
+    }
+  }
+
+  // 4. School → Downloads and Related Programmes
+  if ($node->getType() === 'school') {
+    // 4.1 Related Downloads
+    $downloads = \Drupal::entityTypeManager()
+      ->getStorage('node')
+      ->loadByProperties([
+        'type' => 'downloads',
+        'status' => 1,
+      ]);
+
+    usort($downloads, function ($a, $b) {
+      return $b->getCreatedTime() - $a->getCreatedTime();
+    });
+
+    $variables['related_downloads'] = array_values($downloads);
+
+    // 4.2 Related Programmes by Taxonomy
+    if ($node->getType() === 'school' && $node->hasField('field_link_school')) {
+      $school_term = $node->get('field_link_school')->target_id;
+
+      if ($school_term) {
+        $programme_query = \Drupal::entityTypeManager()
+          ->getStorage('node')
+          ->getQuery()
+          ->accessCheck(TRUE)
+          ->condition('type', 'programme')
+          ->condition('status', 1)
+          ->condition('field_school', $school_term);
+
+        $programme_ids = $programme_query->execute();
+
+        if (!empty($programme_ids)) {
+          $programme_nodes = \Drupal\node\Entity\Node::loadMultiple($programme_ids);
+          $related_programmes_school = [];
+
+          foreach ($programme_nodes as $programme) {
+            if ($programme instanceof \Drupal\node\NodeInterface) {
+              $related_programmes_school[] = [
+                'title' => $programme->label(),
+                'url' => $programme->toUrl()->toString(),
+                'duration' => $programme->get('field_duration')->value ?? '',
+                'cost' => $programme->get('field_cost')->value ?? '',
+              ];
+            }
+          }
+
+          $variables['related_programmes_school'] = $related_programmes_school;
+        }
+      }
+    }
+
+  }
+}
+
+
+
+
+/**
+ * Implements hook_preprocess_comment().
+ */
+function university_pro_preprocess_comment(&$variables) {
+  $d = $variables['comment']->getCreatedTime();
+  $datecontent = \Drupal::service('date.formatter')->formatInterval(REQUEST_TIME - $d);
+  $variables['date_created'] = date("d M,Y", $d);
+}
+
+/**
+ * Implements hook_preprocess_views_view_unformatted().
+ */
+function university_pro_preprocess_views_view_unformatted(&$variables) {
+  /* coursesweoffer */
+  $coursesweoffer_block = \Drupal\block\Entity\Block::load('university_pro_coursesweoffer');
+  if ($coursesweoffer_block) {
+    $coursesweoffer_content = \Drupal::entityTypeManager()
+      ->getViewBuilder('block')
+      ->view($coursesweoffer_block);
+    $variables['coursesweoffer'] = $coursesweoffer_content;
+  }
+
+  /* dynamic category + filters for major_categories view (all pages) */
+  if (isset($variables['view']) && $variables['view']->id() === 'major_categories') {
+    $view = $variables['view'];
+
+    // Get category name from the first view argument OR fallback to URL segment.
+    $category = '';
+    $term_id = NULL;
+
+    if (!empty($view->args[0])) {
+      $category = $view->args[0];
+    }
+    else {
+      // Example: /category/postgraduate
+      $path_args = explode('/', trim(\Drupal::service('path.current')->getPath(), '/'));
+      if (!empty($path_args[1])) {
+        $category = $path_args[1];
+      }
+    }
+
+    // Resolve category to taxonomy term ID.
+    if (is_numeric($category)) {
+      $term_id = (int) $category;
+    }
+    elseif (!empty($category)) {
+      $term = \Drupal::entityTypeManager()
+        ->getStorage('taxonomy_term')
+        ->loadByProperties([
+          'name' => $category,
+          'vid'  => 'major_category', // Replace with your vocabulary machine name
+        ]);
+      if (!empty($term)) {
+        $term_id = reset($term)->id();
+      }
+    }
+
+    // Pass human-readable category name for display.
+    if ($term_id) {
+      $term_entity = \Drupal\taxonomy\Entity\Term::load($term_id);
+      if ($term_entity) {
+        $variables['programme_category'] = $term_entity->label();
+      }
+    }
+    else {
+      $variables['programme_category'] = ucfirst($category);
+    }
+
+    // Get search term from query string.
+    $search = \Drupal::request()->query->get('search');
+    $variables['programme_search'] = $search;
+
+    // Load departments from taxonomy vocabulary.
+    $terms = \Drupal::entityTypeManager()
+      ->getStorage('taxonomy_term')
+      ->loadTree('departments'); // Replace with your vocabulary machine name
+
+    $departments = [];
+    foreach ($terms as $term) {
+      $departments[] = [
+        'tid'  => $term->tid,
+        'name' => $term->name,
+      ];
+    }
+    $variables['departments'] = $departments;
+
+    // Selected departments (array from query).
+    $selected_departments = \Drupal::request()->query->all('departments') ?? [];
+    $variables['selected_departments'] = $selected_departments;
+
+    // Add the dynamic category term ID so the exposed filter can use it.
+    $variables['major_category_tid'] = $term_id;
+
+    // If search term is provided, filter rows by title or overview content.
+    if (!empty($search) && !empty($variables['rows'])) {
+      $filtered_rows = [];
+      foreach ($variables['rows'] as $row) {
+        $entity = $row->content['#row']->_entity ?? NULL;
+        if ($entity instanceof \Drupal\node\NodeInterface) {
+          $title = $entity->getTitle();
+          $overview = $entity->hasField('field_overview') && !$entity->get('field_overview')->isEmpty()
+            ? $entity->get('field_overview')->value
+            : '';
+          // Case-insensitive search.
+          if (stripos($title, $search) !== FALSE || stripos($overview, $search) !== FALSE) {
+            $filtered_rows[] = $row;
+          }
+        }
+      }
+      $variables['rows'] = $filtered_rows;
+    }
+
+    // Pager info.
+    if (!empty($view->pager)) {
+      $pager = $view->pager;
+      $variables['pager'] = [
+        'current_page'   => $pager->getCurrentPage(),
+        'items_per_page' => $pager->getItemsPerPage(),
+        'total_items'    => $pager->getTotalItems(),
+      ];
+    }
+  }
+
+  /* Inject ads into the news view */
+  if (isset($variables['view']) && $variables['view']->id() === 'news') {
+    $rows = $variables['rows'];
+
+    // Load ads from news_ad content type.
+    $ads = \Drupal::entityTypeManager()
+      ->getStorage('node')
+      ->getQuery()
+      ->condition('type', 'news_ad')
+      ->condition('status', 1)
+      ->accessCheck(TRUE)
+      ->execute();
+
+    $ads_entities = !empty($ads)
+      ? \Drupal\node\Entity\Node::loadMultiple($ads)
+      : [];
+
+    // Prepare ads for Twig.
+    $ads_prepared = [];
+    foreach ($ads_entities as $ad) {
+      $ad_image = NULL;
+      if ($ad->hasField('field_image') && !$ad->get('field_image')->isEmpty()) {
+        $file = $ad->get('field_image')->entity;
+        if ($file) {
+          $ad_image = [
+            '#theme' => 'image',
+            '#uri'   => $file->getFileUri(),
+            '#alt'   => $ad->label(),
+            '#attributes' => ['class' => ['ouk-news-image'], 'loading' => 'lazy'],
+          ];
+        }
+      }
+
+      $ads_prepared[] = [
+        '#theme' => 'news_ad',
+        'title'  => $ad->label(),
+        'url'    => $ad->get('field_ad_link')->value ?? '#',
+        'image'  => $ad_image,
+      ];
+    }
+
+    // Merge ads into news rows (after every 2 items).
+    $final_rows = [];
+    $count = 0;
+    $ad_index = 0;
+
+    foreach ($rows as $row) {
+      $final_rows[] = $row;
+      $count++;
+
+      if ($count % 3 == 0 && !empty($ads_prepared)) {
+        $final_rows[] = $ads_prepared[$ad_index];
+        $ad_index = ($ad_index + 1) % count($ads_prepared);
+      }
+    }
+
+    $variables['rows'] = $final_rows;
+  }
+}
+
+
+
+/**
+ * Implements hook_preprocess_breadcrumb().
+ */
+
+ function university_pro_preprocess_views_view_fields(&$variables) {
+  $view = $variables['view'];
+
+  // Commented out breadcrumb injection block.
+  /*
+  if ($view->id() == 'banner') {
+    $block = \Drupal\block\Entity\Block::load('university_pro_breadcrumbs');
+    if ($block instanceof \Drupal\Core\Entity\EntityInterface) {
+      $variables['breadcrumb'] = \Drupal::entityTypeManager()
+        ->getViewBuilder('block')
+        ->view($block);
+    }
+  }
+  */
+
+  // Add slideshow animation settings.
+  if ($view->id() == 'views_slideshow') {
+    $fields_animations = [
+      'title' => t('Title'),
+      'tagline' => t('TagLine'),
+      'description' => t('Description'),
+    ];
+    $variables['animations'] = [];
+    foreach ($fields_animations as $key => $value) {
+      $animation_key = $key . '_animation';
+      $duration_key = $key . '_duration';
+      $delay_key = $key . '_delay';
+      $data = [];
+      $data['animation'] = theme_get_setting($animation_key);
+      $data['duration'] = theme_get_setting($duration_key);
+      $data['delay'] = theme_get_setting($delay_key);
+      $variables['animations'][$key] = $data;
+    }
+    $variables['content_position'] = theme_get_setting('content_position');
+    $variables['menu_type'] = theme_get_setting('menu_type');
+  }
+
+  // Add row count for job_advert table listing.
+  if ($view->id() === 'job_advert' && $view->current_display === 'page_1') {
+    static $row_count = 0;
+    $row_count++;
+    $variables['count'] = $row_count;
+  }
+}
+
+
+function university_pro_form_alter( &$form, &$form_state, $form_id ) {
+  
+  if (strpos($form_id, 'views_exposed_form') !== false) {
+    $form['field_department_target_id']['#options']['All']='Departments';
+    $form['field_department_target_id']['#attributes']['class'][]='yg-select';
+    $form['field_tags_target_id']['#options']['All']='Level';
+    $form['field_department_target_id']['#attributes']['class'][]='yg-select';
+  }
+  if ($form_id == 'user-login-form') {
+    $form['actions']['submit']['#attributes']['class'][]='primary-btn';
+  }
+  if ($form_id == 'user_register_form') {
+    $form['actions']['submit']['#value'] = t('Signup');
+    $form['actions']['submit']['#attributes']['class'][]='primary-btn';
+  }
+  if ($form_id == 'user_pass') {
+    $form['actions']['submit']['#value'] = t('Reset Password');
+    $form['actions']['submit']['#attributes']['class'][]='primary-btn';
+  }
+}
+
+function university_pro_form_search_block_form_alter(&$form, &$form_state){
+   $form['keys']['#attributes']['placeholder'][] = t('Search');
+  $form['actions']['submit']['#value'] = '';
+  $form['actions']['span']['#prefix'] = '<span class="search-icon">';
+  $form['actions']['span']['#suffix'] = '</span>';
+  $form['actions']['span']['#markup'] = '<i class="fas fa-search"></i>';
+}
+
+function university_pro_preprocess_field(&$variables) {
+  $element = $variables['element'];
+  if ($element['#field_type'] == 'comment') {
+    $node = \Drupal::routeMatch()->getParameter('node');
+    if ($node instanceof NodeInterface) {
+      // You can get nid and anything else you need from the node object.
+      $node = \Drupal::request()->attributes->get('node');
+      $nid = $node->id();
+      $database = \Drupal::database();
+      $num_comment = $database->query('SELECT comment_count FROM {comment_entity_statistics} WHERE entity_id = ' . $nid)->fetchAssoc();
+      $variables['comment_count'] = $num_comment['comment_count'];
+    }
+  }
+}
+/**
+ * Use language code for the language switcher
+*/
+function university_pro_preprocess_links__language_block(&$variables) {
+  $currentLanguageCode = \Drupal::languageManager()
+    ->getCurrentLanguage()
+    ->getId();
+  foreach ($variables['links'] as $i => $link) {
+    /** @var \Drupal\language\Entity\ConfigurableLanguage $linkLanguage */
+    $variables['links'][$i]['link']['#options']['attributes']['class'][] = "dropdown-item";
+    $linkLanguage = $link['link']['#options']['language'];
+    if ($currentLanguageCode == $linkLanguage->getId()) {
+      $variables['links']['activeLink'] = $link;
+      unset($variables['links'][$i]);
+    }
+  }
+}
+
+function university_pro_library_info_alter(&$libraries, $ext){
+  unset($libraries['form']);
+}
+
+function university_pro_preprocess_paragraph__programmes(&$variables) {
+  $variables['major_categories'] = \Drupal::entityTypeManager()
+    ->getStorage('taxonomy_term')
+    ->loadTree('major_categories');
+
+  $variables['schools'] = \Drupal::entityTypeManager()
+    ->getStorage('taxonomy_term')
+    ->loadTree('schools');
+
+  $variables['departments'] = \Drupal::entityTypeManager()
+    ->getStorage('taxonomy_term')
+    ->loadTree('departments');
+}
+
+function university_pro_preprocess_views_view_unformatted__peer_learners__block_1(array &$variables) {
+  $grouped = [];
+
+  foreach ($variables['rows'] as $row) {
+    // Get the node entity from the view row
+    if (!isset($row['content']['#row']->_entity)) {
+      continue;
+    }
+
+    $node = $row['content']['#row']->_entity;
+
+    // Ensure the node has a linked programme
+    if ($node->hasField('field_programme') && !$node->get('field_programme')->isEmpty()) {
+      $programme_entity = $node->get('field_programme')->entity;
+      $programme_title = $programme_entity->label();
+
+      // Get learner photo URL (use 'medium' style)
+      $photo_url = '';
+      if ($node->hasField('field_photo') && !$node->get('field_photo')->isEmpty()) {
+        $file = $node->get('field_photo')->entity;
+        if ($file) {
+          $photo_url = ImageStyle::load('medium')->buildUrl($file->getFileUri());
+        }
+      }
+
+      // Get learner details
+      $grouped[$programme_title][] = [
+        'photo' => $photo_url,
+        'title' => $node->label(),
+        'last_name' => $node->get('field_last_name')->value ?? '',
+        'phone' => $node->get('field_phone')->value ?? '',
+        'nid' => $node->id(),
+      ];
+    }
+  }
+
+  // Shuffle and limit to 2 learners per programme
+  foreach ($grouped as &$group) {
+    shuffle($group);
+    $group = array_slice($group, 0, 2);
+  }
+
+  $variables['peer_grouped'] = $grouped;
+}
+
+
+/**
+ * Implements hook_preprocess_node() for peer_learner content type.
+ */
+function university_pro_preprocess_node__peer_learner(array &$variables) {
+  $node = $variables['node'];
+  $related = [];
+
+  // Ensure we are on a full page view.
+  if ($variables['view_mode'] !== 'full') {
+    return;
+  }
+
+  // Get current node ID and programme.
+  $current_nid = $node->id();
+  if (!$node->hasField('field_programme') || $node->get('field_programme')->isEmpty()) {
+    return;
+  }
+
+  $programme = $node->get('field_programme')->entity;
+  if (!$programme) {
+    return;
+  }
+
+  $programme_id = $programme->id();
+
+  // Query other peer learners in the same programme.
+  $query = \Drupal::entityTypeManager()->getStorage('node')->getQuery()
+    ->accessCheck(TRUE)
+    ->condition('type', 'peer_learner')
+    ->condition('field_programme', $programme_id)
+    ->condition('nid', $current_nid, '<>') // Exclude current node
+    ->range(0, 6);
+
+  $nids = $query->execute();
+
+  if (!empty($nids)) {
+    $nodes = \Drupal::entityTypeManager()->getStorage('node')->loadMultiple($nids);
+
+    foreach ($nodes as $related_node) {
+  $photo_url = '';
+  if ($related_node->hasField('field_photo') && !$related_node->get('field_photo')->isEmpty()) {
+    $file = $related_node->get('field_photo')->entity;
+    if ($file) {
+      $uri = $file->getFileUri();
+      \Drupal::logger('peer_debug')->notice('Building URL for file: @uri', ['@uri' => $uri]);
+      if (ImageStyle::load('medium')) {
+        $photo_url = ImageStyle::load('medium')->buildUrl($uri);
+      } else {
+        \Drupal::logger('peer_debug')->error('Image style "medium" does not exist.');
+      }
+    } else {
+      \Drupal::logger('peer_debug')->warning('No file entity for related node @nid', ['@nid' => $related_node->id()]);
+    }
+  }
+
+  $related[] = [
+    'nid' => $related_node->id(),
+    'title' => $related_node->label(),
+    'last_name' => $related_node->get('field_last_name')->value ?? '',
+    'photo' => $photo_url,
+    'phone' => $related_node->get('field_phone')->value ?? '',
+    'programme_title' => $programme->label(),
+    'programme_id' => $programme_id,
+  ];
+}
+
+  }
+
+  $variables['related_peers'] = $related;
+}
+
+
+ /**
+ * Implements hook_form_FORM_ID_alter().
+ */
+ 
+function university_pro_form_webform_submission_meta_form_alter(array &$form, \Drupal\Core\Form\FormStateInterface $form_state, $form_id) {
+  $request = \Drupal::request();
+  $course_title = $request->query->get('course_applying_hidden');
+
+  if (!empty($course_title)) {
+    // Set hidden field default.
+    if (isset($form['elements']['course_applying_hidden'])) {
+      $form['elements']['course_applying_hidden']['#default_value'] = $course_title;
+    }
+
+    // Set the markup field to show course name.
+    if (isset($form['elements']['course_apllying_meta'])) {
+      $form['elements']['course_apllying_meta']['#markup'] = '<p><strong>Course Applying:</strong> ' . htmlspecialchars($course_title) . '</p>';
+    }
+  }
+}
+
+function university_pro_preprocess_block(&$variables) {
+  // Only target footer regions
+  $footer_regions = ['footer_first', 'footer_second', 'footer_third'];
+
+  if (isset($variables['elements']['#configuration']['region']) &&
+      in_array($variables['elements']['#configuration']['region'], $footer_regions)) {
+
+    // Expose the block label to Twig
+    $variables['footer_block_title'] = $variables['label'];
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+

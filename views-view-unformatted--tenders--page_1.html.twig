@@ -1,0 +1,135 @@
+<div class="tender-list container">
+  <div class="tender-intro">
+    <h2 class="tender-intro-title">Tender Downloads</h2>
+    <p>
+      Welcome to the Tender Section of the Open University of Kenya (OUK). Here, we provide essential information about our current procurement opportunities, ensuring transparency and fairness in all our processes. This section serves as a resource for businesses, suppliers, and contractors to stay informed about available tenders, submission guidelines, and deadlines. We invite you to explore the opportunities listed and join us in fostering partnerships that support the growth and innovation of our institution.
+    </p>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tender-tabs">
+    <button class="tender-tab active" data-tab="open">Open Tenders</button>
+    <button class="tender-tab" data-tab="closed">Closed Tenders</button>
+  </div>
+
+  <!-- Open Tenders -->
+  <div class="tender-tab-content" id="open-tab">
+    {% for row in rows %}
+      {% set node = row.content['#row']._entity %}
+      {% set closing_date = node.field_closing_date.value|date('U') %}
+      {% set now = "now"|date('U') %}
+      {% if closing_date > now %}
+        <div class="tender-item" data-aos="fade-up">
+          <div class="tender-header">
+            <span class="tender-number"><strong>{{ node.field_tender_number.value }}</strong></span>
+            <span class="tender-status status-open"><strong>Open</strong></span>
+          </div>
+          <div class="tender-title">{{ node.title.value }}</div>
+          {% if node.field_tender_documents|length %}
+            <div class="tender-documents-section">
+              <div class="tender-documents-title">Tender Documents</div>
+              <ul class="tender-documents-list ad-research-title">
+                {% for file_item in node.field_tender_documents %}
+                  {% set file = file_item.entity %}
+                  {% if file %}
+                    <li><a href="{{ file_url(file.fileuri) }}" target="_blank" rel="noopener noreferrer">{{ file.filename.value }}</a></li>
+                  {% endif %}
+                {% endfor %}
+              </ul>
+            </div>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+
+  <!-- Closed Tenders -->
+  <div class="tender-tab-content" id="closed-tab" style="display: none;">
+    {% for row in rows %}
+      {% set node = row.content['#row']._entity %}
+      {% set closing_date = node.field_closing_date.value|date('U') %}
+      {% set now = "now"|date('U') %}
+      {% if closing_date <= now %}
+        <div class="tender-item" data-aos="fade-up" data-tooltip="cannot dowload - tender is closed" aria-label="cannot dowload - tender is closed">
+          <div class="tender-header">
+            <span class="tender-number"><strong>{{ node.field_tender_number.value }}</strong></span>
+            <span class="tender-status status-closed"><strong>Closed</strong></span>
+          </div>
+          <div class="tender-title">{{ node.title.value }}</div>
+          {% if node.field_tender_documents|length %}
+            <div class="tender-documents-section">
+              <div class="tender-documents-title">Tender Documents</div>
+              <ul class="tender-documents-list ad-research-title">
+                {% for file_item in node.field_tender_documents %}
+                  {% set file = file_item.entity %}
+                  {% if file %}
+                    {# Closed tender: keep look but disable navigation and show tooltip #}
+                    <li>
+                      <a href="javascript:void(0)" onclick="return false;" aria-disabled="true" tabindex="-1" class="tender-doc-disabled" title="cannot dowload - tender is closed">{{ file.filename.value }}</a>
+                    </li>
+                  {% endif %}
+                {% endfor %}
+              </ul>
+            </div>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+</div>
+
+<style>
+  /* Immediate tooltip for closed tenders without layout changes */
+  .tender-tab-content#closed-tab .tender-item[data-tooltip] {
+    position: relative;
+  }
+  .tender-tab-content#closed-tab .tender-item[data-tooltip]::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    left: 12px;
+    top: -8px;
+    transform: translateY(-100%);
+    background: #037b90;
+    color: #fff;
+    font-size: 12px;
+    line-height: 1.2;
+    padding: 6px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 9999;
+    display: none; /* hidden by default */
+  }
+  .tender-tab-content#closed-tab .tender-item[data-tooltip]:hover::after,
+  .tender-tab-content#closed-tab .tender-item[data-tooltip]:focus-within::after {
+    display: block; /* show immediately on hover/focus */
+  }
+  /* Optional arrow */
+  .tender-tab-content#closed-tab .tender-item[data-tooltip]::before {
+    content: '';
+    position: absolute;
+    left: 20px;
+    top: -8px;
+    transform: translateY(-100%);
+    border: 6px solid transparent;
+    border-top-color: rgba(0,0,0,0.85);
+    display: none;
+    z-index: 9999;
+  }
+  .tender-tab-content#closed-tab .tender-item[data-tooltip]:hover::before,
+  .tender-tab-content#closed-tab .tender-item[data-tooltip]:focus-within::before {
+    display: block;
+  }
+</style>
+
+<script>
+  document.querySelectorAll('.tender-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tender-tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      document.querySelectorAll('.tender-tab-content').forEach(content => content.style.display = 'none');
+      const tabId = tab.getAttribute('data-tab');
+      document.getElementById(`${tabId}-tab`).style.display = 'block';
+    });
+  });
+</script>

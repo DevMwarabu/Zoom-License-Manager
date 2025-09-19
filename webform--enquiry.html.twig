@@ -1,0 +1,176 @@
+<form{{ attributes.addClass('ouk-contact-form') }}>
+  <!-- Hardcoded Title + Subtitle -->
+  <h2 class="ouk-form-title">Contact Us</h2>
+  <p class="ouk-form-subtitle">Have questions or need support? The Open University of Kenya team is here to help you every step of the way.</p>
+
+  <div class="ouk-form-row">
+    <div class="ouk-form-col">
+      {{ element.elements.name }}
+    </div>
+    <div class="ouk-form-col">
+      {{ element.elements.email }}
+    </div>
+  </div>
+
+  <div class="ouk-form-row">
+    <div class="ouk-form-col">
+      {{ element.elements.phone }}
+    </div>
+    <div class="ouk-form-col">
+      {{ element.elements.country }}
+    </div>
+  </div>
+
+  <div class="ouk-form-row">
+    <div class="ouk-form-col ouk-col-full">
+      {{ element.elements.message }}
+    </div>
+  </div>
+
+  <div class="ouk-form-row">
+    <div class="ouk-form-col ouk-col-full">
+      {{ element.elements.actions }}
+    </div>
+  </div>
+
+  {{ element.form_token }}
+  {{ element.form_build_id }}
+  {{ element.form_id }}
+  {{ message }}
+</form>
+
+<script>
+  // ✅ Change button label text to "Send Message"
+  document.addEventListener("DOMContentLoaded", function() {
+    let btn = document.querySelector("form.ouk-contact-form .form-actions input[type='submit'], form.ouk-contact-form .form-actions button");
+    if (btn) {
+      if (btn.tagName.toLowerCase() === "input") {
+        btn.value = "Send Message";
+      } else {
+        btn.innerText = "Send Message";
+      }
+    }
+  });
+</script>
+
+<style>
+/* ====== Contact Form Wrapper ====== */
+form.ouk-contact-form {
+  padding: 0 !important; /* no inner padding to avoid card look */
+  background: transparent !important; /* remove background color */
+  border-radius: 0 !important; /* no rounded corners */
+  box-shadow: none !important; /* remove shadow */
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 1rem !important;
+}
+
+/* Title and subtitle */
+.ouk-form-title { color: #000 !important; font-weight: 800 !important; font-size: 28px !important; margin: 0 0 4px 0 !important; text-align: left !important; }
+.ouk-form-subtitle { color: #444 !important; font-size: 15px !important; margin: 0 0 16px 0 !important; text-align: left !important; }
+
+/* ====== Flexbox Rows & Columns ====== */
+.ouk-form-row {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 20px !important;
+}
+
+.ouk-form-col {
+  flex: 1 1 45% !important;
+  min-width: 250px !important;
+}
+
+.ouk-col-full {
+  flex: 0 0 100% !important;
+}
+
+/* ====== Inputs ====== */
+form.ouk-contact-form input[type="text"],
+form.ouk-contact-form input[type="email"],
+form.ouk-contact-form input[type="tel"],
+form.ouk-contact-form select,
+form.ouk-contact-form textarea {
+  width: 100% !important;
+  border: none !important;
+  border-bottom: 2px solid #ccc !important;
+  background: transparent !important;
+  padding: 12px 8px !important;
+  font-size: 15px !important;
+  color: #333 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Focus State */
+form.ouk-contact-form input:focus,
+form.ouk-contact-form select:focus,
+form.ouk-contact-form textarea:focus {
+  border-color: #037b90 !important;
+  outline: none !important;
+}
+
+/* Beautify select (country) */
+form.ouk-contact-form select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding-right: 32px !important;
+  height: 44px !important;
+  line-height: 44px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+
+/* Consistent height for phone field */
+form.ouk-contact-form input[type="tel"],
+form.ouk-contact-form input[name*="phone" i] {
+  height: 44px !important;
+  line-height: 44px !important;
+}
+
+/* ====== Submit Button ====== */
+form.ouk-contact-form .form-actions input[type="submit"],
+form.ouk-contact-form .form-actions button {
+  background: #037b90 !important;
+  color: #fff !important;
+  font-weight: 600 !important;
+  padding: 14px 28px !important;
+  border-radius: 0 !important;
+  border: none !important;
+  cursor: pointer !important;
+  transition: background 0.3s ease !important;
+  text-transform: uppercase !important;
+}
+
+form.ouk-contact-form .form-actions input[type="submit"]:hover,
+form.ouk-contact-form .form-actions button:hover {
+  background: #026879 !important;
+}
+
+/* ====== Responsive Fix ====== */
+@media (max-width: 768px) {
+  .ouk-form-row {
+    flex-direction: column !important;
+  }
+  .ouk-form-col {
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+  }
+}
+
+/* ====== Academic Support strip ====== */
+.aca-support-wrapper { display: flex; align-items: stretch; background-color: #037b90; overflow: hidden; margin: 12px 0 0 0; height: 120px; }
+.aca-support-image { flex: 0 0 auto; }
+.aca-support-image img { height: 100%; width: auto; object-fit: cover; display: block; }
+.aca-support-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
+.aca-support-actions a.aca-support-btn { background-color: #ff7f50; color: #fff; padding: 8px 16px; text-decoration: none; font-weight: bold; display: inline-block; border-radius: 0; transition: background-color 0.3s ease; }
+.aca-support-actions a.aca-support-btn:hover { background-color: #022a30; }
+@media (max-width: 768px) {
+  .aca-support-wrapper { flex-direction: column; text-align: center; align-items: center; height: auto; }
+  .aca-support-image img { width: 100%; height: auto; }
+  .aca-support-actions { margin-top: 10px; flex-direction: column; width: 100%; }
+  .aca-support-actions a.aca-support-btn { width: 100%; }
+}
+</style>

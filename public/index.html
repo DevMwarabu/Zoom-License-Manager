@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Zoom License Manager</title>
+  <style>
+    :root { --bg:#f7f7f9; --card:#fff; --text:#111; --muted:#6b7280; --accent:#0f766e; --border:#e5e7eb; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, 'Helvetica Neue', Arial, 'Apple Color Emoji', 'Segoe UI Emoji'; background: var(--bg); color: var(--text); }
+    header { padding: 20px; text-align:center; background:#ffffff; border-bottom:1px solid var(--border); }
+    main { max-width: 960px; margin: 24px auto; padding: 0 16px; display: grid; gap: 24px; }
+    .card { background: var(--card); border:1px solid var(--border); padding:16px; }
+    h2 { margin: 0 0 12px 0; font-size: 20px; }
+    label { font-weight: 600; display:block; margin: 12px 0 6px; }
+    input[type="text"], select, textarea { width:100%; padding:10px; border:1px solid var(--border); background:#fff; }
+    textarea { min-height:120px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; }
+    .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+    .row > * { flex: 1 1 240px; }
+    .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top: 10px; }
+    button { background: var(--accent); color:#fff; border:0; padding:10px 16px; cursor:pointer; }
+    button.secondary { background:#111; }
+    .muted { color: var(--muted); font-size: 13px; }
+    pre { background:#0b1021; color:#c9d1d9; padding:12px; overflow:auto; }
+    .success { color: #0f766e; font-weight:600; }
+    .error { color: #b91c1c; font-weight:600; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Zoom License Manager</h1>
+    <p class="muted">Assign Zoom licenses to a single user or in bulk from CSV. Uses Server‑to‑Server OAuth from your .env.</p>
+  </header>
+
+  <main>
+    <section class="card" id="single-card">
+      <h2>Single Assignment</h2>
+      <div class="row">
+        <div>
+          <label for="single-email">User Email</label>
+          <input id="single-email" type="text" placeholder="user@example.com" />
+        </div>
+        <div>
+          <label for="single-type">License Type</label>
+          <select id="single-type">
+            <option value="licensed" selected>Licensed</option>
+            <option value="basic">Basic</option>
+            <option value="onprem">On-Prem</option>
+          </select>
+        </div>
+        <div>
+          <label>&nbsp;</label>
+          <label class="muted"><input type="checkbox" id="single-dry" /> Dry run</label>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="single-run">Assign</button>
+      </div>
+      <div id="single-output" class="muted" style="margin-top:10px"></div>
+    </section>
+
+    <section class="card" id="batch-card">
+      <h2>Batch Assignment (CSV)</h2>
+      <p class="muted">CSV can include a header with a column named <code>email</code>, or a single column of emails.</p>
+      <div class="row">
+        <div>
+          <label for="batch-type">License Type</label>
+          <select id="batch-type">
+            <option value="licensed" selected>Licensed</option>
+            <option value="basic">Basic</option>
+            <option value="onprem">On-Prem</option>
+          </select>
+        </div>
+        <div>
+          <label>&nbsp;</label>
+          <label class="muted"><input type="checkbox" id="batch-dry" /> Dry run</label>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="csv-file">Upload CSV file</label>
+          <input id="csv-file" type="file" accept=".csv" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="csv-text">Or paste CSV</label>
+          <textarea id="csv-text" placeholder="email\nuser1@example.com\nuser2@example.com"></textarea>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="batch-run">Process</button>
+      </div>
+      <div id="batch-output" style="margin-top:10px"></div>
+    </section>
+  </main>
+
+  <script>
+    async function postJSON(url, data) {
+      const res = await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(data) });
+      const text = await res.text();
+      try { return { status: res.status, data: JSON.parse(text) }; } catch { return { status: res.status, data: text }; }
+    }
+
+    async function postForm(url, formData) {
+      const res = await fetch(url, { method:'POST', body: formData });
+      const text = await res.text();
+      try { return { status: res.status, data: JSON.parse(text) }; } catch { return { status: res.status, data: text }; }
+    }
+
+    // Single
+    document.getElementById('single-run').addEventListener('click', async () => {
+      const email = document.getElementById('single-email').value.trim();
+      const type = document.getElementById('single-type').value;
+      const dryRun = document.getElementById('single-dry').checked;
+      const out = document.getElementById('single-output');
+      out.textContent = 'Working...';
+      const r = await postJSON('/api/license/single', { email, type, dryRun });
+      if (r.status === 200 && r.data.ok) {
+        out.innerHTML = `<span class="success">Success</span><br><pre>${escapeHtml(JSON.stringify(r.data, null, 2))}</pre>`;
+      } else {
+        out.innerHTML = `<span class="error">Failed</span><br><pre>${escapeHtml(JSON.stringify(r.data, null, 2))}</pre>`;
+      }
+    });
+
+    // Batch
+    document.getElementById('batch-run').addEventListener('click', async () => {
+      const type = document.getElementById('batch-type').value;
+      const dryRun = document.getElementById('batch-dry').checked;
+      const file = document.getElementById('csv-file').files[0];
+      const pasted = document.getElementById('csv-text').value.trim();
+      const out = document.getElementById('batch-output');
+      out.textContent = 'Working...';
+
+      if (file) {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('type', type);
+        fd.append('dryRun', dryRun);
+        const r = await postForm('/api/license/batch', fd);
+        renderBatch(out, r);
+        return;
+      }
+      if (pasted) {
+        const r = await postJSON('/api/license/batch', { csvText: pasted, type, dryRun });
+        renderBatch(out, r);
+        return;
+      }
+
+      out.innerHTML = '<span class="error">Please upload a CSV file or paste CSV text.</span>';
+    });
+
+    function renderBatch(out, r) {
+      if (r.status === 200 && r.data.ok) {
+        const { summary, results } = r.data;
+        const table = `<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse; width:100%">
+          <thead><tr><th align="left">Email</th><th>Status</th><th>Detail</th></tr></thead>
+          <tbody>
+            ${results.map(row => `<tr>
+              <td>${escapeHtml(row.email || '')}</td>
+              <td>${row.ok ? '<span class="success">OK</span>' : '<span class="error">FAIL</span>'}${row.dryRun ? ' (dry-run)' : ''}</td>
+              <td><pre>${escapeHtml(JSON.stringify(row.detail || row.error || {}, null, 2))}</pre></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>`;
+        out.innerHTML = `<div class="success">Done. Success: ${summary.ok}, Failed: ${summary.fail}</div>${table}`;
+      } else {
+        out.innerHTML = `<span class="error">Failed</span><br><pre>${escapeHtml(JSON.stringify(r.data, null, 2))}</pre>`;
+      }
+    }
+
+    function escapeHtml(str){
+      return String(str).replace(/[&<>\"']/g, s => ({
+        '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'
+      }[s]));
+    }
+  </script>
+</body>
+</html>
